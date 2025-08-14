@@ -3,7 +3,7 @@ package com.turbodragdrop
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableArray
-import com.facebook.react.bridge.WritableArray
+import com.facebook.react.bridge.WritableMap
 import com.facebook.react.bridge.WritableNativeArray
 import com.facebook.react.bridge.WritableNativeMap
 import com.facebook.react.module.annotations.ReactModule
@@ -23,7 +23,7 @@ class TurboDragDropModule(reactContext: ReactApplicationContext) :
     return a * b
   }
 
-  override fun move(input: ReadableArray, from: Double, to: Double): WritableNativeArray {
+  override fun move(input: ReadableArray, from: Double, to: Double): WritableMap { // 1. Mude o tipo de retorno para WritableMap
     val list = mutableListOf<Double>()
     for (i in 0 until input.size()) {
       list.add(input.getDouble(i))
@@ -37,9 +37,15 @@ class TurboDragDropModule(reactContext: ReactApplicationContext) :
       list.add(toIdx, item)
     }
 
-    val result = WritableNativeArray()
-    list.forEach { result.pushDouble(it) }
-    return result
+    val resultArray = WritableNativeArray()
+    list.forEach { resultArray.pushDouble(it) }
+
+    // 2. Crie um mapa, coloque o array dentro e retorne o mapa
+    val resultMap = Arguments.createMap().apply {
+      putArray("result", resultArray)
+    }
+
+    return resultMap
   }
 
   override fun between(value: Double, min: Double, max: Double, inclusive: Boolean): Boolean {
@@ -56,7 +62,7 @@ class TurboDragDropModule(reactContext: ReactApplicationContext) :
     return count.toDouble()
   }
 
-  override fun remove(orders: ReadableArray, index: Double): WritableNativeArray {
+  override fun remove(orders: ReadableArray, index: Double): WritableMap { // 1. Mude o tipo de retorno para WritableMap
     val idx = index.toInt()
     val list = mutableListOf<Int>()
     for (i in 0 until orders.size()) {
@@ -65,12 +71,18 @@ class TurboDragDropModule(reactContext: ReactApplicationContext) :
       }
     }
 
-    val result = WritableNativeArray()
-    list.sorted().forEachIndexed { i, _ -> result.pushDouble(i.toDouble()) }
-    return result
+    val resultArray = WritableNativeArray()
+    list.sorted().forEachIndexed { i, _ -> resultArray.pushDouble(i.toDouble()) }
+
+    // 2. Crie um mapa, coloque o array dentro e retorne o mapa
+    val resultMap = Arguments.createMap().apply {
+      putArray("result", resultArray)
+    }
+
+    return resultMap
   }
 
-  override fun reorder(orders: ReadableArray, from: Double, to: Double): WritableNativeArray {
+  override fun reorder(orders: ReadableArray, from: Double, to: Double): WritableMap { // 1. Mude o tipo de retorno para WritableMap
     val values = mutableListOf<Int>()
     for (i in 0 until orders.size()) {
       val value = orders.getDouble(i).toInt()
@@ -85,13 +97,18 @@ class TurboDragDropModule(reactContext: ReactApplicationContext) :
       values.add(toIdx, item)
     }
 
-    val result = WritableNativeArray()
-    values.sorted().forEachIndexed { i, _ -> result.pushDouble(i.toDouble()) }
-    return result
+    val resultArray = WritableNativeArray()
+    values.sorted().forEachIndexed { i, _ -> resultArray.pushDouble(i.toDouble()) }
+
+    val resultMap = Arguments.createMap().apply {
+      putArray("result", resultArray)
+    }
+
+    return resultMap
   }
 
-  override fun measureWords(viewTags: ReadableArray): WritableNativeArray {
-    val result = WritableNativeArray()
+  override fun measureWords(viewTags: ReadableArray): WritableMap { // 1. Change the return type to WritableMap
+    val resultArray = WritableNativeArray()
 
     for (i in 0 until viewTags.size()) {
       val tag = viewTags.getInt(i)
@@ -114,11 +131,14 @@ class TurboDragDropModule(reactContext: ReactApplicationContext) :
           putDouble("height", height)
         }
 
-        result.pushMap(map)
+        resultArray.pushMap(map)
       }
     }
 
-    return result
+    // 2. Wrap the result array in a map before returning
+    return Arguments.createMap().apply {
+      putArray("result", resultArray)
+    }
   }
 
   override fun calculateLayout(
@@ -129,8 +149,8 @@ class TurboDragDropModule(reactContext: ReactApplicationContext) :
     wordGap: Double,
     lineGap: Double,
     rtl: Boolean
-  ): WritableArray {
-    val result = Arguments.createArray()
+  ): WritableMap { // 1. Mude o tipo de retorno para WritableMap
+    val resultArray = Arguments.createArray()
 
     val orderedItems = mutableListOf<Pair<Int, Double>>()
 
@@ -159,10 +179,13 @@ class TurboDragDropModule(reactContext: ReactApplicationContext) :
       }
 
       layout.putDouble("y", (wordHeight + lineGap) * lineNumber + lineGap / 2)
-      result.pushMap(layout)
+      resultArray.pushMap(layout)
     }
 
-    return result
+    // 2. Crie um mapa e coloque o array de layouts dentro dele
+    return Arguments.createMap().apply {
+      putArray("layout", resultArray)
+    }
   }
 
   companion object {

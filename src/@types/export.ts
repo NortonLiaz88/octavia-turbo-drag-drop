@@ -1,7 +1,6 @@
 // src/@types/types.ts (ou apenas src/types.ts, se preferir)
 
 import type { ViewStyle } from 'react-native';
-import type { AnimatedStyle } from 'react-native-reanimated';
 
 type TransformType =
   | { perspective: number }
@@ -19,7 +18,7 @@ type TransformType =
   | { matrix: number[] };
 
 export type DuoWordAnimatedStyle = {
-  position: string;
+  position: any;
   top: number;
   left: number;
   zIndex: number;
@@ -31,7 +30,7 @@ export type DuoWordAnimatedStyle = {
 export type DuoAnimatedStyleWorklet = (
   style: DuoWordAnimatedStyle & ViewStyle,
   isGestureActive: boolean
-) => AnimatedStyle<ViewStyle>;
+) => any;
 
 export type DropEvent = {
   index: number;

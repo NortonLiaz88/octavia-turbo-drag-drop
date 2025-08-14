@@ -1,4 +1,4 @@
-import { memo, type ReactElement, useCallback } from 'react';
+import { type ReactElement, useCallback } from 'react';
 import { StyleSheet, type ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -25,6 +25,7 @@ import type {
 
 export interface SortableWordProps {
   animatedStyleWorklet?: DuoAnimatedStyleWorklet;
+  animationDuration: number;
   onDrop?: OnDropFunction;
   offsets: Offset[];
   children: ReactElement<{ id: number }>;
@@ -53,6 +54,7 @@ const SortableWord = ({
   wordBankOffsetY,
   lineGap,
   onDrop,
+  animationDuration,
 }: SortableWordProps) => {
   const offset = offsets[index];
   const isGestureActive = useSharedValue(false);
@@ -170,7 +172,7 @@ const SortableWord = ({
     }
     return withTiming(
       isInBank.value ? offset!.originalX.value : offset!.x.value,
-      { duration: 250 },
+      { duration: animationDuration },
       () => (isAnimating.value = false)
     );
   });
@@ -184,12 +186,12 @@ const SortableWord = ({
       isInBank.value
         ? offset!.originalY.value + wordBankOffsetY
         : offset!.y.value,
-      { duration: 250 },
+      { duration: animationDuration },
       () => (isAnimating.value = false)
     );
   });
 
-  const style = useAnimatedStyle(() => {
+  const animatedStyle = useAnimatedStyle(() => {
     const style: DuoWordAnimatedStyle & ViewStyle = {
       position: 'absolute',
       top: 0,
@@ -227,7 +229,7 @@ const SortableWord = ({
   });
 
   return (
-    <Animated.View style={style}>
+    <Animated.View style={animatedStyle}>
       {gesturesDisabled ? (
         <Animated.View style={StyleSheet.absoluteFill}>
           {children}
@@ -243,4 +245,4 @@ const SortableWord = ({
   );
 };
 
-export default memo(SortableWord);
+export default SortableWord;

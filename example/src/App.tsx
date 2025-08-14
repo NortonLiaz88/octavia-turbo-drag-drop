@@ -2,9 +2,10 @@
 import { useRef, useState } from 'react';
 import { Text, View, StyleSheet, Button, ScrollView } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { DuoDragDrop } from 'react-native-turbo-drag-drop';
-import type { DuoDragDropRef } from 'react-native-turbo-drag-drop';
+
+// Usando o nome da nova biblioteca
 import {
+  DuoDragDrop,
   Word,
   Lines,
   Placeholder,
@@ -15,6 +16,7 @@ import {
   between,
   lastOrder,
 } from 'react-native-turbo-drag-drop';
+import type { DuoDragDropRef } from 'react-native-turbo-drag-drop';
 
 export default function App() {
   const [rtl, setRtl] = useState(false);
@@ -34,13 +36,57 @@ export default function App() {
     'eats',
     'her',
     'another',
+    'banana',
+    'car',
+    'runs',
+    'quickly',
+    'blue',
+    'house',
+    'window',
+    'morning',
+    'coffee',
+    'reads',
+    'book',
+    'school',
+    'teacher',
+    'writes',
+    'letter',
+    'music',
+    'dance',
+    'friend',
+    'lunch',
+    'garden',
+    'dog',
+    'cat',
+    'water',
+    'glass',
+    'happy',
+    'walks',
+    'street',
+    'quiet',
+    'light',
+    'night',
+    'stars',
+    'sky',
+    'phone',
+    'calls',
+    'family',
+    'smile',
+    'child',
+    'games',
+    'learn',
+    'green',
+    'tree',
+    'chair',
   ];
 
   return (
     <GestureHandlerRootView style={styles.container}>
       <ScrollView>
         <View style={styles.dragDropContainer}>
+          {/* O componente DuoDragDrop não precisa de mudanças aqui */}
           <DuoDragDrop
+            animationDuration={100}
             target={words}
             ref={duoDragDropRef}
             words={words}
@@ -85,7 +131,9 @@ export default function App() {
                 lineStyle={{ borderColor: '#CCC' }}
               />
             )}
+            wordsOfKnowledge={[]}
           />
+          {/* Os botões de controle do componente principal não precisam de mudanças */}
           <Button
             title="Get answered words"
             onPress={() =>
@@ -145,45 +193,74 @@ export default function App() {
             />
           </View>
         </View>
+
+        {/* ================================================================= */}
+        {/* CORREÇÃO: Todos os botões de teste agora usam o padrão de Callback */}
+        {/* ================================================================= */}
         <Button
           title="multiply 3 * 4"
-          onPress={() => {
-            console.log('multiply:', multiply(3, 4));
+          onPress={async () => {
+            try {
+              const result = await multiply(3, 4);
+              console.log('multiply result:', result);
+            } catch (error) {
+              console.error(error);
+            }
           }}
         />
         <Button
           title="move [0,1,2,3] from 1 to 3"
-          onPress={() => {
-            const result = move([0, 1, 2, 3], 1, 3);
-            console.log('move result:', result);
+          onPress={async () => {
+            try {
+              const result = await move([0, 1, 2, 3], 1, 3);
+              console.log('move result:', result);
+            } catch (error) {
+              console.error(error);
+            }
           }}
         />
         <Button
           title="between 5 in [1,10]"
-          onPress={() => {
-            const result = between(5, 1, 10, true);
-            console.log('between result:', result);
+          onPress={async () => {
+            try {
+              const result = await between(5, 1, 10, true);
+              console.log('between result:', result);
+            } catch (error) {
+              console.error(error);
+            }
           }}
         />
         <Button
           title="lastOrder [-1, 0, 1, -1]"
-          onPress={() => {
-            const result = lastOrder([-1, 0, 1, -1]);
-            console.log('lastOrder result:', result);
+          onPress={async () => {
+            try {
+              const result = await lastOrder([-1, 0, 1, -1]);
+              console.log('lastOrder result:', result);
+            } catch (error) {
+              console.error(error);
+            }
           }}
         />
         <Button
           title="remove index 2 from [0,1,2,3]"
-          onPress={() => {
-            const result = remove([0, 1, 2, 3], 2);
-            console.log('remove result:', result);
+          onPress={async () => {
+            try {
+              const result = await remove([0, 1, 2, 3], 2);
+              console.log('remove result:', result);
+            } catch (error) {
+              console.error(error);
+            }
           }}
         />
         <Button
           title="reorder [0,1,2] from 2 to 0"
-          onPress={() => {
-            const result = reorder([0, 1, 2], 2, 0);
-            console.log('reorder result:', result);
+          onPress={async () => {
+            try {
+              const result = await reorder([0, 1, 2], 2, 0);
+              console.log('reorder result:', result);
+            } catch (error) {
+              console.error(error);
+            }
           }}
         />
       </ScrollView>
