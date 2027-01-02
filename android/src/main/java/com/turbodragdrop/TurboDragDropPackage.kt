@@ -1,22 +1,25 @@
 package com.turbodragdrop
 
-import com.facebook.react.ReactPackage
+import com.facebook.react.BaseReactPackage
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.ReactApplicationContext
-import com.facebook.react.uimanager.ViewManager
-import java.util.Collections
+import com.facebook.react.module.model.ReactModuleInfo
+import com.facebook.react.module.model.ReactModuleInfoProvider
 
-class TurboDragDropPackage : ReactPackage {
+class TurboDragDropPackage : BaseReactPackage() {
+  override fun getModule(name: String, reactContext: ReactApplicationContext): NativeModule? =
+    if (name == TurboDragDropModule.NAME) TurboDragDropModule(reactContext) else null
 
-  override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> {
-    // Registra o seu módulo aqui
-    return listOf(
-      TurboDragDropModule(reactContext)
+  override fun getReactModuleInfoProvider() = ReactModuleInfoProvider {
+    mapOf(
+      TurboDragDropModule.NAME to ReactModuleInfo(
+        name = TurboDragDropModule.NAME,
+        className = TurboDragDropModule.NAME,
+        canOverrideExistingModule = false,
+        needsEagerInit = false,
+        isCxxModule = false,
+        isTurboModule = true
+      )
     )
-  }
-
-  override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> {
-    // Retorna uma lista vazia porque esta biblioteca não tem componentes de UI nativos (ViewManagers)
-    return Collections.emptyList()
   }
 }

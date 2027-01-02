@@ -1,48 +1,57 @@
-import { memo, type ReactElement, useCallback } from 'react';
-import { StyleSheet, type ViewStyle } from 'react-native';
+import { useEffect, useState, type ReactElement } from 'react';
+import { StyleSheet } from 'react-native';
 import Animated, {
+  useAnimatedReaction,
   useAnimatedStyle,
-  useSharedValue,
   useDerivedValue,
+  useSharedValue,
   withTiming,
-  runOnJS,
 } from 'react-native-reanimated';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import {
-  calculateLayout,
+  GestureDetector,
+  useExclusiveGestures,
+  usePanGesture,
+  useTapGesture,
+} from 'react-native-gesture-handler';
+import {
+  applyOrders,
+  between,
   lastOrder,
-  type Offset,
+  readOrders,
   remove,
   reorder,
-  between,
-  useVector,
-} from '../compute/Layout';
+} from '../compute/layout';
 import type {
   DuoAnimatedStyleWorklet,
   DuoWordAnimatedStyle,
+  Offset,
   OnDropFunction,
-} from '../@types';
+} from '../types';
 
 export interface SortableWordProps {
   animatedStyleWorklet?: DuoAnimatedStyleWorklet;
+  animationDuration: number;
   onDrop?: OnDropFunction;
   offsets: Offset[];
-  children: ReactElement<{ id: number }>;
+  children: ReactElement;
   index: number;
+  /** What a screen reader says for this word */
+  label?: string;
   containerWidth: number;
   gesturesDisabled: boolean;
   rtl: boolean;
   linesHeight: number;
   wordHeight: number;
   wordGap: number;
-  wordBankOffsetY: number;
   lineGap: number;
 }
 
-const SortableWord = ({
+export default function SortableWord({
   animatedStyleWorklet,
   offsets,
   index,
+  label,
   children,
   containerWidth,
   gesturesDisabled,
@@ -50,197 +59,252 @@ const SortableWord = ({
   linesHeight,
   wordHeight,
   wordGap,
-  wordBankOffsetY,
   lineGap,
   onDrop,
-}: SortableWordProps) => {
-  const offset = offsets[index];
-  const isGestureActive = useSharedValue(false);
-  const isAnimating = useSharedValue(false);
-  const translation = useVector();
-  const isInBank = useDerivedValue(() => offset!.order.value === -1);
-  const ctxX = useSharedValue(0);
-  const ctxY = useSharedValue(0);
-  const panOrderHasChanged = useSharedValue(false);
+  animationDuration,
+}: SortableWordProps) {
+  const offset = offsets[index]!;
+  const isDragging = useSharedValue(false);
+  const isSettling = useSharedValue(false);
+  const dragX = useSharedValue(0);
+  const dragY = useSharedValue(0);
+  const startX = useSharedValue(0);
+  const startY = useSharedValue(0);
+  const startOrder = useSharedValue(-1);
+  /** The word under the finger that this drag already changed places with */
+  const swappedWith = useSharedValue(-1);
 
-  const emitOnDrop = useCallback(
-    () =>
-      onDrop?.({
-        index,
-        destination: offset!.order.value === -1 ? 'bank' : 'answered',
-        position: offset!.order.value,
-      }),
-    [index, offset, onDrop]
+  // The dependency arrays below are for the web, where an app can use Reanimated
+  // without its Babel plugin. With the plugin they change nothing.
+  const [isAnswered, setIsAnswered] = useState(false);
+  useAnimatedReaction(
+    () => offset.order.value !== -1,
+    (answered, previous) => {
+      if (answered !== previous) {
+        scheduleOnRN(setIsAnswered, answered);
+      }
+    },
+    [offset.order]
   );
 
-  const panGesture = Gesture.Pan()
-    .onStart(() => {
-      if (isAnimating.value) {
-        return;
-      }
-      panOrderHasChanged.value = false;
-
-      if (isInBank.value) {
-        translation.x.value = offset!.originalX.value;
-        translation.y.value = offset!.originalY.value + wordBankOffsetY;
-      } else {
-        translation.x.value = offset!.x.value;
-        translation.y.value = offset!.y.value;
-      }
-
-      ctxX.value = translation.x.value;
-      ctxY.value = translation.y.value;
-    })
-    .onChange(({ translationX, translationY }) => {
-      isGestureActive.value = true;
-      translation.x.value = ctxX.value + translationX;
-      translation.y.value = ctxY.value + translationY;
-
-      if (isInBank.value && translation.y.value < linesHeight) {
-        offset!.order.value = lastOrder(offsets);
-        calculateLayout(
-          offsets,
-          containerWidth,
-          wordHeight,
-          wordGap,
-          lineGap,
-          rtl
-        );
-        panOrderHasChanged.value = true;
-      } else if (
-        !isInBank.value &&
-        translation.y.value > linesHeight - wordHeight / 2
-      ) {
-        offset!.order.value = -1;
-        remove(offsets, index);
-        calculateLayout(
-          offsets,
-          containerWidth,
-          wordHeight,
-          wordGap,
-          lineGap,
-          rtl
-        );
-        panOrderHasChanged.value = true;
-      }
-
-      for (let i = 0; i < offsets.length; i++) {
-        const o = offsets[i];
-        if (i === index && o!.order.value !== -1) {
-          continue;
-        }
-        const isItemInBank = o!.order.value === -1;
-        const x = isItemInBank ? o!.originalX.value : o!.x.value;
-        const y = isItemInBank
-          ? o!.originalY.value + wordBankOffsetY
-          : o!.y.value;
-        if (
-          between(translation.x.value, x, x + o!.width.value, false) &&
-          between(translation.y.value, y, y + wordHeight) && // NOTE: check y value when interacting with bottom
-          offset!.order.value !== o!.order.value
-        ) {
-          reorder(offsets, offset!.order.value, o!.order.value);
-          calculateLayout(
-            offsets,
-            containerWidth,
-            wordHeight,
-            wordGap,
-            lineGap,
-            rtl
-          );
-          panOrderHasChanged.value = true;
-          break;
-        }
-      }
-    })
-    .onEnd(() => {
-      isAnimating.value = true;
-      translation.x.value = offset!.x.value;
-      translation.y.value = offset!.y.value;
-      isGestureActive.value = false;
-      if (panOrderHasChanged.value) {
-        runOnJS(emitOnDrop)();
-      }
-      panOrderHasChanged.value = false;
+  const emitOnDrop = (position: number) => {
+    onDrop?.({
+      index,
+      destination: position === -1 ? 'bank' : 'answered',
+      position,
     });
+  };
+
+  const setOrders = (orders: number[]) => {
+    'worklet';
+    applyOrders(
+      offsets,
+      orders,
+      containerWidth,
+      wordHeight,
+      wordGap,
+      lineGap,
+      rtl
+    );
+  };
+
+  const join = () => {
+    'worklet';
+    const orders = readOrders(offsets);
+    orders[index] = lastOrder(orders);
+    setOrders(orders);
+  };
+
+  const leave = () => {
+    'worklet';
+    setOrders(remove(readOrders(offsets), index));
+  };
+
+  const toggle = () => {
+    'worklet';
+    isSettling.value = true;
+    if (offset.order.value === -1) {
+      join();
+    } else {
+      leave();
+    }
+    scheduleOnRN(emitOnDrop, offset.order.value);
+  };
 
   const translateX = useDerivedValue(() => {
-    if (isGestureActive.value) {
-      return translation.x.value;
+    if (isDragging.value) {
+      return dragX.value;
     }
     return withTiming(
-      isInBank.value ? offset!.originalX.value : offset!.x.value,
-      { duration: 250 },
-      () => (isAnimating.value = false)
+      offset.order.value === -1 ? offset.originalX.value : offset.x.value,
+      { duration: animationDuration }
     );
-  });
+  }, [
+    isDragging,
+    dragX,
+    offset.order,
+    offset.originalX,
+    offset.x,
+    animationDuration,
+  ]);
 
   const translateY = useDerivedValue(() => {
-    if (isGestureActive.value) {
-      return translation.y.value;
+    if (isDragging.value) {
+      return dragY.value;
     }
-
     return withTiming(
-      isInBank.value
-        ? offset!.originalY.value + wordBankOffsetY
-        : offset!.y.value,
-      { duration: 250 },
-      () => (isAnimating.value = false)
+      offset.order.value === -1 ? offset.originalY.value : offset.y.value,
+      { duration: animationDuration },
+      (finished) => {
+        if (finished) {
+          isSettling.value = false;
+        }
+      }
     );
+  }, [
+    isDragging,
+    dragY,
+    offset.order,
+    offset.originalY,
+    offset.y,
+    isSettling,
+    animationDuration,
+  ]);
+
+  const pan = usePanGesture({
+    enabled: !gesturesDisabled,
+    onActivate: () => {
+      'worklet';
+      // Start from where the word is on screen, even in the middle of a move
+      startX.value = translateX.value;
+      startY.value = translateY.value;
+      dragX.value = startX.value;
+      dragY.value = startY.value;
+      startOrder.value = offset.order.value;
+      swappedWith.value = -1;
+      isDragging.value = true;
+    },
+    onUpdate: ({ translationX, translationY }) => {
+      'worklet';
+      if (!isDragging.value) {
+        return;
+      }
+      dragX.value = startX.value + translationX;
+      dragY.value = startY.value + translationY;
+
+      const centerX = dragX.value + offset.width.value / 2;
+      const centerY = dragY.value + wordHeight / 2;
+
+      if (centerY > linesHeight) {
+        if (offset.order.value !== -1) {
+          leave();
+        }
+        swappedWith.value = -1;
+        return;
+      }
+      if (offset.order.value === -1) {
+        join();
+      }
+
+      const over = offsets.findIndex(
+        (other, i) =>
+          i !== index &&
+          other.order.value !== -1 &&
+          between(centerX, other.x.value, other.x.value + other.width.value) &&
+          between(centerY, other.y.value, other.y.value + wordHeight)
+      );
+      // After a swap with a wider word the finger can still be over it.
+      // Without this check the two would change places on every frame.
+      if (over !== -1 && over !== swappedWith.value) {
+        setOrders(
+          reorder(
+            readOrders(offsets),
+            offset.order.value,
+            offsets[over]!.order.value
+          )
+        );
+      }
+      swappedWith.value = over;
+    },
+    onDeactivate: () => {
+      'worklet';
+      isSettling.value = true;
+      isDragging.value = false;
+      if (offset.order.value !== startOrder.value) {
+        scheduleOnRN(emitOnDrop, offset.order.value);
+      }
+    },
   });
 
-  const style = useAnimatedStyle(() => {
-    const style: DuoWordAnimatedStyle & ViewStyle = {
+  const tap = useTapGesture({
+    enabled: !gesturesDisabled,
+    onActivate: () => {
+      'worklet';
+      toggle();
+    },
+  });
+
+  const gesture = useExclusiveGestures(pan, tap);
+
+  // A drag that is cut off, for example by a change of props, must not leave
+  // the word in the air.
+  useEffect(() => {
+    if (gesturesDisabled) {
+      isDragging.value = false;
+    }
+  }, [gesturesDisabled, isDragging]);
+
+  const animatedStyle = useAnimatedStyle(() => {
+    const style: DuoWordAnimatedStyle = {
       position: 'absolute',
       top: 0,
       left: -1,
       zIndex:
-        isGestureActive.value || isAnimating.value
+        isDragging.value || isSettling.value
           ? 100
-          : Math.max(1, offset!.order.value),
-      width: offset!.width.value + 2,
+          : Math.max(1, offset.order.value),
+      width: offset.width.value + 2,
       height: wordHeight,
       transform: [
         { translateX: translateX.value },
         { translateY: translateY.value },
       ],
     };
-    return (animatedStyleWorklet?.(style, isGestureActive.value) ||
-      style) as ViewStyle;
-  });
-
-  const tapGesture = Gesture.Tap().onStart(() => {
-    if (isInBank.value) {
-      offset!.order.value = lastOrder(offsets);
-    } else {
-      offset!.order.value = -1;
-      remove(offsets, index);
-    }
-
-    isAnimating.value = true;
-
-    calculateLayout(offsets, containerWidth, wordHeight, wordGap, lineGap, rtl);
-    translation.x.value = offset!.x.value;
-    translation.y.value = offset!.y.value;
-
-    runOnJS(emitOnDrop)();
-  });
+    return animatedStyleWorklet?.(style, isDragging.value) ?? style;
+  }, [
+    isDragging,
+    isSettling,
+    offset.order,
+    offset.width,
+    wordHeight,
+    translateX,
+    translateY,
+    animatedStyleWorklet,
+  ]);
 
   return (
-    <Animated.View style={style}>
-      {gesturesDisabled ? (
-        <Animated.View style={StyleSheet.absoluteFill}>
+    <Animated.View style={animatedStyle}>
+      <GestureDetector gesture={gesture}>
+        <Animated.View
+          style={StyleSheet.absoluteFill}
+          testID={`word-${index}`}
+          accessible
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          accessibilityState={{
+            selected: isAnswered,
+            disabled: gesturesDisabled,
+          }}
+          accessibilityActions={[{ name: 'activate' }]}
+          onAccessibilityAction={() => {
+            if (!gesturesDisabled) {
+              scheduleOnUI(toggle);
+            }
+          }}
+        >
           {children}
         </Animated.View>
-      ) : (
-        <GestureDetector gesture={Gesture.Race(tapGesture, panGesture)}>
-          <Animated.View style={StyleSheet.absoluteFill}>
-            {children}
-          </Animated.View>
-        </GestureDetector>
-      )}
+      </GestureDetector>
     </Animated.View>
   );
-};
-
-export default memo(SortableWord);
+}

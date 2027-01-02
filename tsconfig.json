@@ -2,21 +2,23 @@
   "compilerOptions": {
     "rootDir": ".",
     "paths": {
-      "react-native-turbo-drag-drop": ["./src/index"]
+      "react-native-turbo-drag-drop": [
+        "./src/index"
+      ]
     },
     "allowUnreachableCode": false,
     "allowUnusedLabels": false,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "jsx": "react-jsx",
-    "lib": ["ESNext"],
+    "lib": [
+      "ESNext"
+    ],
     "module": "ESNext",
     "moduleResolution": "bundler",
     "noEmit": true,
     "noFallthroughCasesInSwitch": true,
     "noImplicitReturns": true,
-    "noImplicitUseStrict": false,
-    "noStrictGenericChecks": false,
     "noUncheckedIndexedAccess": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
@@ -24,6 +26,15 @@
     "skipLibCheck": true,
     "strict": true,
     "target": "ESNext",
-    "verbatimModuleSyntax": true
-  }
+    "verbatimModuleSyntax": true,
+    "types": [
+      "jest"
+    ]
+  },
+  "exclude": [
+    "lib",
+    "node_modules",
+    "example/node_modules",
+    "example/dist"
+  ]
 }

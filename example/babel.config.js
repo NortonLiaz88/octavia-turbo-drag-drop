@@ -7,7 +7,8 @@ const root = path.resolve(__dirname, '..');
 module.exports = getConfig(
   {
     presets: ['module:@react-native/babel-preset'],
-    plugins: ['react-native-reanimated/plugin'], // 👈 OBRIGATÓRIO
+    // Must be the last plugin
+    plugins: ['react-native-worklets/plugin'],
   },
   { root, pkg }
 );

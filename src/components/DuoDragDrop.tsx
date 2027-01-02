@@ -1,383 +1,271 @@
-/* eslint-disable react-hooks/rules-of-hooks */
-import React, {
+import {
   Fragment,
   useEffect,
   useImperativeHandle,
   useMemo,
   useState,
+  type Ref,
 } from 'react';
-import { View, type StyleProp, type ViewStyle } from 'react-native';
-import { useSharedValue, runOnUI } from 'react-native-reanimated';
+import { StyleSheet, View } from 'react-native';
+import { makeMutable } from 'react-native-reanimated';
+import { scheduleOnUI } from 'react-native-worklets';
 import SortableWord from './SortableWord';
 import Word from './Word';
 import Placeholder from './Placeholder';
 import Lines from './Lines';
 import WordContext from './WordContext';
-import { calculateLayoutWithNative } from '../compute/Layout';
-import { ComputeWordLayout } from './ComputeWordLayout';
-import type { DuoDragDropRef } from 'react-native-turbo-drag-drop';
-import type { DuoDragDropProps } from '../@types';
-import { styles } from '../utils/styles';
+import { MeasureWords } from './MeasureWords';
+import {
+  applyOrders,
+  calculateBank,
+  ordersForTarget,
+  readOrders,
+} from '../compute/layout';
+import { plainText } from '../utils/plainText';
+import type {
+  DuoDragDropProps,
+  DuoDragDropRef,
+  Offset,
+  PlaceholderStyle,
+} from '../types';
 
-const DuoDragDrop = React.forwardRef<DuoDragDropRef, DuoDragDropProps>(
-  (props, ref) => {
-    const {
-      target,
-      words,
-      extraData,
-      renderWord,
-      renderLines,
-      renderPlaceholder,
-      rtl,
-      gesturesDisabled,
-      wordBankAlignment = 'center',
-      wordGap = 4,
-      wordBankOffsetY = 20,
-      wordHeight = 45,
-      animatedStyleWorklet,
-      onReady,
-      onDrop,
-    } = props;
-    const lineHeight = props.lineHeight || wordHeight * 1.2;
-    const lineGap = lineHeight - wordHeight;
-    const [layout, setLayout] = useState<{
-      numLines: number;
-      wordStyles: StyleProp<ViewStyle>[];
-    } | null>(null);
-    const [containerWidth, setContainerWidth] = useState(0);
+type Props = DuoDragDropProps & { ref?: Ref<DuoDragDropRef> };
 
-    const wordElements = useMemo(() => {
-      return words.map((word, index) => (
+/**
+ * A change in any of these means that the words must be measured again, so it
+ * mounts a new board.
+ */
+export default function DuoDragDrop(props: Props) {
+  const { words, wordGap, wordHeight } = props;
+  return (
+    <Board key={JSON.stringify([words, wordGap, wordHeight])} {...props} />
+  );
+}
+
+const createOffset = (): Offset => ({
+  order: makeMutable(-1),
+  width: makeMutable(0),
+  x: makeMutable(0),
+  y: makeMutable(0),
+  originalX: makeMutable(0),
+  originalY: makeMutable(0),
+});
+
+function Board({
+  ref,
+  target,
+  words,
+  extraData,
+  renderWord,
+  renderLines,
+  renderPlaceholder,
+  rtl = false,
+  gesturesDisabled = false,
+  wordBankAlignment = 'center',
+  wordGap = 4,
+  wordBankOffsetY = 20,
+  wordHeight = 45,
+  lineHeight = wordHeight * 1.2,
+  animatedStyleWorklet,
+  animationDuration = 150,
+  onReady,
+  onDrop,
+  wordsOfKnowledge,
+  onHeightChange,
+}: Props) {
+  const lineGap = lineHeight - wordHeight;
+  const [offsets] = useState(() => words.map(createOffset));
+  const [widths, setWidths] = useState<number[] | null>(null);
+  const [containerWidth, setContainerWidth] = useState(0);
+  const ready = containerWidth > 0 && (words.length === 0 || widths !== null);
+
+  const wordElements = useMemo(
+    () =>
+      words.map((word, index) => (
         <WordContext.Provider
-          key={`${word}-${index}`}
-          value={{ wordHeight, wordGap, text: word }}
+          key={index}
+          value={{ wordHeight, wordGap, text: word, wordsOfKnowledge }}
         >
-          {renderWord?.(word, index) || <Word />}
+          {renderWord?.(word, index) ?? <Word />}
         </WordContext.Provider>
-      ));
-      // Note: "extraData" provided here is used to force a re-render when the words change.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [words, wordHeight, wordGap, extraData, renderWord]);
+      )),
+    // `extraData` is here for a caller to force a new render of the words
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [words, wordHeight, wordGap, wordsOfKnowledge, renderWord, extraData]
+  );
 
-    const offsets = words.map(() => ({
-      order: useSharedValue(0),
-      width: useSharedValue(0),
-      height: useSharedValue(0),
-      x: useSharedValue(0),
-      y: useSharedValue(0),
-      originalX: useSharedValue(0),
-      originalY: useSharedValue(0),
-    }));
+  const bank = useMemo(
+    () =>
+      calculateBank(
+        widths ?? [],
+        containerWidth,
+        wordHeight + wordGap * 2,
+        wordBankAlignment
+      ),
+    [widths, containerWidth, wordHeight, wordGap, wordBankAlignment]
+  );
 
-    const reorderWordsFn = () => {
-      if (!layout || containerWidth === 0) {
-        console.warn('[TurboDragDrop] Layout ainda não inicializado');
-        return;
-      }
+  // A different order of the words can need one more line than the bank does
+  const numLines = bank.rows < 3 ? bank.rows + 1 : bank.rows;
+  const linesHeight = numLines * lineHeight;
+  const bankTop = linesHeight + wordBankOffsetY * 2;
+  const bankHeight =
+    bank.rows * (wordHeight + wordGap * 2) + wordBankOffsetY * 2;
+  const height = linesHeight + bankHeight;
 
-      const widths = offsets.map((o) => o.width.value);
-      if (widths.some((w) => w <= 0)) {
-        console.warn('[TurboDragDrop] Widths ainda não definidos');
-        return;
-      }
-
-      const targetMap = new Map(target.map((word, index) => [word, index]));
-
-      const wordsInBank: string[] = [];
-      const wordsInAnswered: string[] = [];
+  useEffect(() => {
+    if (!ready || !widths) {
+      return;
+    }
+    const { positions } = bank;
+    scheduleOnUI(() => {
+      'worklet';
       offsets.forEach((offset, index) => {
-        const word = words[index]!;
-        if (offset.order.value === -1) {
-          wordsInBank.push(word);
-        } else {
-          wordsInAnswered.push(word);
-        }
+        offset.width.value = widths[index]!;
+        offset.originalX.value = positions[index]!.x;
+        offset.originalY.value = positions[index]!.y + bankTop;
       });
-
-      const completeAnsweredWords = [...wordsInAnswered];
-      target.forEach((word) => {
-        if (
-          !completeAnsweredWords.includes(word) &&
-          wordsInBank.includes(word)
-        ) {
-          completeAnsweredWords.push(word);
-        }
-      });
-
-      const newOrders = words.map((word) => targetMap.get(word) ?? -1);
-      for (let i = 0; i < offsets.length; i++) {
-        offsets[i]!.order.value = newOrders[i]!;
-      }
-
-      const orders = offsets.map((o) => o.order.value);
-      const positions = calculateLayoutWithNative(
-        orders,
-        widths,
+      applyOrders(
+        offsets,
+        readOrders(offsets),
         containerWidth,
         wordHeight,
         wordGap,
         lineGap,
-        !!rtl
+        rtl
       );
+    });
+  }, [
+    ready,
+    widths,
+    bank,
+    bankTop,
+    offsets,
+    containerWidth,
+    wordHeight,
+    wordGap,
+    lineGap,
+    rtl,
+  ]);
 
-      runOnUI(() => {
-        'worklet';
-        for (let i = 0; i < positions.length; i++) {
-          offsets[i]!.x.value = positions[i]!.x;
-          offsets[i]!.y.value = positions[i]!.y;
-        }
-      })();
-    };
-    useImperativeHandle(ref, () => ({
-      getWords: () => {
-        const answeredWords: { word: string; order: number }[] = [];
-        const bankWords: { word: string; order: number }[] = [];
+  useEffect(() => {
+    onReady?.(ready);
+  }, [ready, onReady]);
 
-        for (let i = 0; i < offsets.length; i++) {
-          const offset = offsets[i];
-          const word = words[i];
-
-          if (word === undefined) continue;
-
-          if (offset?.order.value !== -1) {
-            answeredWords.push({ word, order: offset!.order.value });
-          } else {
-            bankWords.push({ word, order: offset.order.value });
-          }
-        }
-
-        return {
-          answered: answeredWords
-            .sort((a, b) => a.order - b.order)
-            .map((w) => w.word),
-          bank: bankWords.sort((a, b) => a.order - b.order).map((w) => w.word),
-        };
-      },
-      // Returns an array of words that are outside the "word bank"
-      getAnsweredWords: () => {
-        const answeredWords: { word: string; order: number }[] = [];
-
-        for (let i = 0; i < offsets.length; i++) {
-          const offset = offsets[i];
-          if (offset?.order.value !== -1) {
-            const word = words[i];
-            if (word !== undefined) {
-              answeredWords.push({ word, order: offset!.order.value });
-            }
-          }
-        }
-
-        return answeredWords
-          .sort((a, b) => a.order - b.order)
-          .map((w) => w.word); // ✅ 100% string[]
-      },
-      // Gets the order value of each word by their index
-      getOffsets() {
-        return offsets.map((o) => o.order.value);
-      },
-      // Animates the word buttons to move to new positions
-      setOffsets(newOffsets: number[]) {
-        // Extrai apenas os valores primitivos para passar para o Turbo Module
-        const orders = offsets.map((o) => o.order.value);
-        const widths = offsets.map((o) => o.width.value);
-
-        const positions = calculateLayoutWithNative(
-          orders,
-          widths,
-          containerWidth,
-          wordHeight,
-          wordGap,
-          lineGap,
-          !!rtl
-        );
-
-        runOnUI(() => {
-          'worklet';
-
-          // Atualiza os valores primitivos dos SharedValues
-          for (let i = 0; i < newOffsets.length; i++) {
-            offsets[i]!.order.value = newOffsets[i]!;
-          }
-
-          // Aplica os valores calculados
-          for (let i = 0; i < positions.length; i++) {
-            offsets[i]!.x.value = positions[i]!.x;
-            offsets[i]!.y.value = positions[i]!.y;
-          }
-        })();
-      },
-      reorderWords: () => {
-        reorderWordsFn();
-      },
-      reorderOneWord: () => {
-        // Cria um array para rastrear índices já usados no target
-        const usedIndices = new Array(target.length).fill(false);
-        const newOrders = words.map((word) => {
-          for (let i = 0; i < target.length; i++) {
-            if (target[i] === word && !usedIndices[i]) {
-              usedIndices[i] = true;
-              return i;
-            }
-          }
-          return -1; // Letra não encontrada ou já usada
-        });
-
-        // Atualiza ordens com base no target
-        for (let i = 0; i < offsets.length; i++) {
-          offsets[i]!.order.value = newOrders[i]!;
-        }
-
-        // Extrai valores para passar ao módulo nativo
-        const orders = offsets.map((o) => o.order.value);
-        const widths = offsets.map((o) => o.width.value);
-
-        // Chama método síncrono nativo
-        const positions = calculateLayoutWithNative(
-          orders,
-          widths,
-          containerWidth,
-          wordHeight,
-          wordGap,
-          lineGap,
-          !!rtl
-        );
-
-        // Aplica os valores retornados via runOnUI
-        runOnUI(() => {
-          'worklet';
-          for (let i = 0; i < positions.length; i++) {
-            offsets[i]!.x.value = positions[i]!.x;
-            offsets[i]!.y.value = positions[i]!.y;
-          }
-        })();
-      },
-      reorderWordsTwice: async () => {
-        const widths = offsets.map((o) => o.width.value);
-        if (widths.some((w) => w <= 0)) {
-          console.warn(
-            '[TurboDragDrop] Larguras não definidas. Cancelando reorderWordsTwice.'
-          );
-          return;
-        }
-
-        await new Promise((resolve) =>
-          requestAnimationFrame(() => resolve(null))
-        );
-
-        reorderWordsFn();
-
-        // Segunda chamada no próximo frame, após UI thread reagir
-        setTimeout(() => {
-          reorderWordsFn();
-        }, 0);
-      },
-    }));
-
-    const initialized = layout && containerWidth > 0;
-
-    useEffect(() => {
-      if (initialized) {
-        // Extrai valores para passar ao módulo nativo
-        const orders = offsets.map((o) => o.order.value);
-        const widths = offsets.map((o) => o.width.value);
-
-        // Chamada ao TurboModule (ainda na JS thread)
-        const positions = calculateLayoutWithNative(
-          orders,
-          widths,
-          containerWidth,
-          wordHeight,
-          wordGap,
-          lineGap,
-          !!rtl
-        );
-
-        // Aplica os valores retornados na UI thread
-        runOnUI(() => {
-          'worklet';
-          for (let i = 0; i < positions!.length; i++) {
-            offsets[i]!.x.value = positions[i]!.x;
-            offsets[i]!.y.value = positions[i]!.y;
-          }
-        })();
-      }
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [rtl]);
-    useEffect(() => {
-      // Notify parent the initialized status
-      onReady?.(!!initialized);
-    }, [initialized, onReady]);
-
-    useEffect(() => {
-      // Reset layout when user-provided measurements change
-      setLayout(null);
-    }, [wordBankOffsetY, wordBankAlignment, wordGap, wordHeight]);
-
-    // We first have to render the (opacity=0) child components in order to obtain x/y/width/height of every word segment
-    // This will allow us to position the elements in the Lines
-    if (!initialized) {
-      return (
-        <ComputeWordLayout
-          offsets={offsets}
-          onContainerWidth={setContainerWidth}
-          onLayout={setLayout}
-          wordHeight={wordHeight}
-          lineHeight={lineHeight}
-          wordBankAlignment={wordBankAlignment}
-          wordBankOffsetY={wordBankOffsetY}
-          wordGap={wordGap}
-        >
-          {wordElements}
-        </ComputeWordLayout>
-      );
+  useEffect(() => {
+    if (ready) {
+      onHeightChange?.(height);
     }
+  }, [ready, height, onHeightChange]);
 
-    const { numLines, wordStyles } = layout;
+  useImperativeHandle(ref, () => {
+    const setOffsets = (orders: number[]) => {
+      scheduleOnUI(
+        applyOrders,
+        offsets,
+        orders,
+        containerWidth,
+        wordHeight,
+        wordGap,
+        lineGap,
+        rtl
+      );
+    };
+    const reorderWords = () =>
+      setOffsets(ordersForTarget(words, target ?? words));
+    const getWords = () => {
+      const orders = readOrders(offsets);
+      const answered: string[] = [];
+      const inBank: string[] = [];
+      words.forEach((word, index) => {
+        const order = orders[index]!;
+        if (order === -1) {
+          inBank.push(word);
+        } else {
+          answered[order] = word;
+        }
+      });
+      return { answered, bank: inBank };
+    };
+    return {
+      getWords,
+      getAnsweredWords: () => getWords().answered,
+      getOffsets: () => readOrders(offsets),
+      setOffsets,
+      reorderWords,
+      reorderOneWord: reorderWords,
+      reorderWordsTwice: reorderWords,
+    };
+  }, [
+    offsets,
+    words,
+    target,
+    containerWidth,
+    wordHeight,
+    wordGap,
+    lineGap,
+    rtl,
+  ]);
 
-    // Add an extra line to account for certain word combinations that can wrap over to a new line
-    const idealNumLines = numLines < 3 ? numLines + 1 : numLines;
-    const linesContainerHeight = idealNumLines * lineHeight || lineHeight;
-    /** Since word bank is absolutely positioned, estimate the total height of container with offsets */
-    const wordBankHeight =
-      numLines * (wordHeight + wordGap * 2) + wordBankOffsetY * 2;
+  const PlaceholderComponent = renderPlaceholder ?? Placeholder;
+  const LinesComponent = renderLines ?? Lines;
 
-    const PlaceholderComponent = renderPlaceholder || Placeholder;
-    const LinesComponent = renderLines || Lines;
-
-    return (
-      <View style={styles.container}>
-        <LinesComponent
-          numLines={idealNumLines}
-          containerHeight={linesContainerHeight}
-          lineHeight={lineHeight}
-        />
-        <View style={{ minHeight: wordBankHeight }} />
-        {wordElements.map((child, index) => (
-          <Fragment key={`${words[index]}-f-${index}`}>
-            {renderPlaceholder === null ? null : (
-              <PlaceholderComponent style={wordStyles[index] as any} />
-            )}
-            <SortableWord
-              offsets={offsets}
-              index={index}
-              rtl={Boolean(rtl)}
-              containerWidth={containerWidth}
-              gesturesDisabled={Boolean(gesturesDisabled)}
-              linesHeight={linesContainerHeight}
-              lineGap={lineGap}
-              wordHeight={wordHeight}
-              wordGap={wordGap}
-              wordBankOffsetY={wordBankOffsetY}
-              animatedStyleWorklet={animatedStyleWorklet}
-              onDrop={onDrop}
-            >
-              {child}
-            </SortableWord>
-          </Fragment>
-        ))}
-      </View>
-    );
-  }
-);
-
-export default DuoDragDrop;
+  return (
+    <View
+      onLayout={({ nativeEvent }) =>
+        setContainerWidth(nativeEvent.layout.width)
+      }
+      testID="duo-drag-drop"
+    >
+      {!ready ? (
+        <MeasureWords onMeasure={setWidths}>{wordElements}</MeasureWords>
+      ) : (
+        <>
+          <LinesComponent
+            numLines={numLines}
+            containerHeight={linesHeight}
+            lineHeight={lineHeight}
+          />
+          <View style={{ height: bankHeight }} />
+          {renderPlaceholder !== null &&
+            bank.positions.map(({ x, y }, index) => {
+              const style: PlaceholderStyle = {
+                position: 'absolute',
+                height: wordHeight,
+                top: y + bankTop,
+                left: x + wordGap,
+                width: widths![index]! - wordGap * 2,
+              };
+              return (
+                <Fragment key={index}>
+                  <PlaceholderComponent style={style} />
+                </Fragment>
+              );
+            })}
+          <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+            {wordElements.map((child, index) => (
+              <SortableWord
+                key={index}
+                label={plainText(words[index]!)}
+                offsets={offsets}
+                index={index}
+                rtl={rtl}
+                containerWidth={containerWidth}
+                gesturesDisabled={gesturesDisabled}
+                linesHeight={linesHeight}
+                lineGap={lineGap}
+                wordHeight={wordHeight}
+                wordGap={wordGap}
+                animatedStyleWorklet={animatedStyleWorklet}
+                animationDuration={animationDuration}
+                onDrop={onDrop}
+              >
+                {child}
+              </SortableWord>
+            ))}
+          </View>
+        </>
+      )}
+    </View>
+  );
+}

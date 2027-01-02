@@ -1,27 +1,17 @@
 import type { TurboModule } from 'react-native';
 import { TurboModuleRegistry } from 'react-native';
 
-export type WordMeasurement = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-};
-
-export type LayoutPosition = {
+export type NativePosition = {
   x: number;
   y: number;
 };
 
 export interface Spec extends TurboModule {
-  multiply(a: number, b: number): number;
-
-  move(input: number[], from: number, to: number): number[];
+  move(input: number[], from: number, to: number): { result: number[] };
   between(value: number, min: number, max: number, inclusive: boolean): boolean;
   lastOrder(orders: number[]): number;
-  remove(orders: number[], index: number): number[];
-  reorder(orders: number[], from: number, to: number): number[];
-  measureWords(viewTags: number[]): WordMeasurement[];
+  remove(orders: number[], index: number): { result: number[] };
+  reorder(orders: number[], from: number, to: number): { result: number[] };
   calculateLayout(
     orders: number[],
     widths: number[],
@@ -30,7 +20,9 @@ export interface Spec extends TurboModule {
     wordGap: number,
     lineGap: number,
     rtl: boolean
-  ): LayoutPosition[];
+  ): { result: NativePosition[] };
 }
 
-export default TurboModuleRegistry.getEnforcing<Spec>('TurboDragDrop');
+// `get`, and not `getEnforcing`: without the native code, such as in Expo Go or
+// in a test, the library uses its JavaScript version of the same functions.
+export default TurboModuleRegistry.get<Spec>('TurboDragDrop');

@@ -2,135 +2,32 @@ package com.turbodragdrop
 
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactApplicationContext
-import com.facebook.react.bridge.ReactContextBaseJavaModule
-import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
-import com.facebook.react.bridge.WritableArray
-import com.facebook.react.bridge.WritableNativeArray
-import com.facebook.react.bridge.WritableNativeMap
+import com.facebook.react.bridge.WritableMap
 import com.facebook.react.module.annotations.ReactModule
-import com.facebook.react.uimanager.UIManagerHelper
 
 @ReactModule(name = TurboDragDropModule.NAME)
 class TurboDragDropModule(reactContext: ReactApplicationContext) :
-  ReactContextBaseJavaModule(reactContext) {
+  NativeTurboDragDropSpec(reactContext) {
 
-  // Este é o único método que deve ter "override"
-  override fun getName(): String {
-    return NAME
-  }
+  override fun getName(): String = NAME
 
-  @ReactMethod
-  fun multiply(a: Double, b: Double): Double {
-    return a * b
-  }
+  override fun move(input: ReadableArray, from: Double, to: Double): WritableMap =
+    numbers(WordLayout.move(input.toDoubles(), from.toInt(), to.toInt()))
 
-  @ReactMethod
-  fun move(input: ReadableArray, from: Double, to: Double): WritableNativeArray {
-    val list = mutableListOf<Double>()
-    for (i in 0 until input.size()) {
-      list.add(input.getDouble(i))
-    }
+  override fun between(value: Double, min: Double, max: Double, inclusive: Boolean): Boolean =
+    WordLayout.between(value, min, max, inclusive)
 
-    val fromIdx = from.toInt()
-    val toIdx = to.toInt()
+  override fun lastOrder(orders: ReadableArray): Double =
+    WordLayout.lastOrder(orders.toInts()).toDouble()
 
-    if (fromIdx in list.indices && toIdx in list.indices) {
-      val item = list.removeAt(fromIdx)
-      list.add(toIdx, item)
-    }
+  override fun remove(orders: ReadableArray, index: Double): WritableMap =
+    numbers(WordLayout.remove(orders.toInts(), index.toInt()))
 
-    val result = WritableNativeArray()
-    list.forEach { result.pushDouble(it) }
-    return result
-  }
+  override fun reorder(orders: ReadableArray, from: Double, to: Double): WritableMap =
+    numbers(WordLayout.reorder(orders.toInts(), from.toInt(), to.toInt()))
 
-  @ReactMethod
-  fun between(value: Double, min: Double, max: Double, inclusive: Boolean): Boolean {
-    return if (inclusive) value in min..max else value > min && value < max
-  }
-
-  @ReactMethod
-  fun lastOrder(orders: ReadableArray): Double {
-    var count = 0
-    for (i in 0 until orders.size()) {
-      if (orders.getDouble(i).toInt() != -1) {
-        count++
-      }
-    }
-    return count.toDouble()
-  }
-
-  @ReactMethod
-  fun remove(orders: ReadableArray, index: Double): WritableNativeArray {
-    val idx = index.toInt()
-    val list = mutableListOf<Int>()
-    for (i in 0 until orders.size()) {
-      if (i != idx && orders.getDouble(i).toInt() != -1) {
-        list.add(i)
-      }
-    }
-
-    val result = WritableNativeArray()
-    list.sorted().forEachIndexed { i, _ -> result.pushDouble(i.toDouble()) }
-    return result
-  }
-
-  @ReactMethod
-  fun reorder(orders: ReadableArray, from: Double, to: Double): WritableNativeArray {
-    val values = mutableListOf<Int>()
-    for (i in 0 until orders.size()) {
-      val value = orders.getDouble(i).toInt()
-      if (value != -1) values.add(value)
-    }
-
-    val fromIdx = from.toInt()
-    val toIdx = to.toInt()
-
-    if (fromIdx in values.indices && toIdx in values.indices) {
-      val item = values.removeAt(fromIdx)
-      values.add(toIdx, item)
-    }
-
-    val result = WritableNativeArray()
-    values.sorted().forEachIndexed { i, _ -> result.pushDouble(i.toDouble()) }
-    return result
-  }
-
-  @ReactMethod
-  fun measureWords(viewTags: ReadableArray): WritableNativeArray {
-    val result = WritableNativeArray()
-
-    for (i in 0 until viewTags.size()) {
-      val tag = viewTags.getInt(i)
-
-      val uiManager = UIManagerHelper.getUIManagerForReactTag(reactApplicationContext, tag)
-      val view = uiManager?.resolveView(tag)
-
-      if (view != null) {
-        val location = IntArray(2)
-        view.getLocationOnScreen(location)
-        val width = view.width.toDouble()
-        val height = view.height.toDouble()
-        val x = location[0].toDouble()
-        val y = location[1].toDouble()
-
-        val map = WritableNativeMap().apply {
-          putDouble("x", x)
-          putDouble("y", y)
-          putDouble("width", width)
-          putDouble("height", height)
-        }
-
-        result.pushMap(map)
-      }
-    }
-
-    return result
-  }
-
-  @ReactMethod
-  fun calculateLayout(
+  override fun calculateLayout(
     orders: ReadableArray,
     widths: ReadableArray,
     containerWidth: Double,
@@ -138,40 +35,35 @@ class TurboDragDropModule(reactContext: ReactApplicationContext) :
     wordGap: Double,
     lineGap: Double,
     rtl: Boolean
-  ): WritableArray {
+  ): WritableMap {
     val result = Arguments.createArray()
-
-    val orderedItems = mutableListOf<Pair<Int, Double>>()
-
-    for (i in 0 until orders.size()) {
-      val order = orders.getInt(i)
-      if (order != -1) {
-        orderedItems.add(Pair(i, widths.getDouble(i)))
-      }
+    WordLayout.calculate(
+      orders.toInts(),
+      widths.toDoubles(),
+      containerWidth,
+      wordHeight,
+      wordGap,
+      lineGap,
+      rtl
+    ).forEach { position ->
+      result.pushMap(
+        Arguments.createMap().apply {
+          putDouble("x", position.x)
+          putDouble("y", position.y)
+        }
+      )
     }
+    return Arguments.createMap().apply { putArray("result", result) }
+  }
 
-    orderedItems.sortBy { orders.getInt(it.first) }
+  private fun ReadableArray.toDoubles(): List<Double> = List(size()) { getDouble(it) }
 
-    var lineNumber = 0
-    var lineBreak = 0
+  private fun ReadableArray.toInts(): List<Int> = List(size()) { getDouble(it).toInt() }
 
-    for ((index, width) in orderedItems) {
-      val layout = Arguments.createMap()
-      val currentTotal = (lineBreak until index).sumOf { widths.getDouble(it) + wordGap / 2 }
-
-      if (currentTotal + width > containerWidth) {
-        lineNumber += 1
-        lineBreak = index
-        layout.putDouble("x", if (rtl) containerWidth - width else 0.0)
-      } else {
-        layout.putDouble("x", if (rtl) containerWidth - currentTotal - width else currentTotal)
-      }
-
-      layout.putDouble("y", (wordHeight + lineGap) * lineNumber + lineGap / 2)
-      result.pushMap(layout)
-    }
-
-    return result
+  private fun numbers(values: List<Number>): WritableMap {
+    val result = Arguments.createArray()
+    values.forEach { result.pushDouble(it.toDouble()) }
+    return Arguments.createMap().apply { putArray("result", result) }
   }
 
   companion object {

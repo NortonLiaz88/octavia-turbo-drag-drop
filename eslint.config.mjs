@@ -18,6 +18,7 @@ export default defineConfig([
   {
     extends: fixupConfigRules(compat.extends('@react-native', 'prettier')),
     plugins: { prettier },
+    settings: { react: { version: '19.3' } },
     rules: {
       'react/react-in-jsx-scope': 'off',
       'prettier/prettier': [
@@ -35,7 +36,11 @@ export default defineConfig([
   {
     ignores: [
       'node_modules/',
-      'lib/'
+      '.yarn/',
+      'lib/',
+      'example/dist/',
+      'example/android/',
+      'example/ios/',
     ],
   },
 ]);
