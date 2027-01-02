@@ -39,6 +39,6 @@ export default function Lines(props: LinesProps) {
 }
 
 const styles = StyleSheet.create({
-  line: { borderBottomWidth: 2, borderBottomColor: colors.grey },
-  firstLine: { borderTopWidth: 2, borderTopColor: colors.grey },
+  line: { borderBottomWidth: 2, borderBottomColor: colors.line },
+  firstLine: { borderTopWidth: 2, borderTopColor: colors.line },
 });

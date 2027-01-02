@@ -1,296 +1,396 @@
-/* eslint-disable react-native/no-inline-styles */
-import { useRef, useState } from 'react';
-import { Text, View, StyleSheet, Button, ScrollView } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-
-// Usando o nome da nova biblioteca
+import {
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import {
   DuoDragDrop,
-  Word,
   Lines,
   Placeholder,
-  multiply,
-  reorder,
-  remove,
-  move,
-  between,
-  lastOrder,
+  Word,
+  type DropEvent,
+  type DuoAnimatedStyleWorklet,
+  type DuoDragDropRef,
 } from 'react-native-turbo-drag-drop';
-import type { DuoDragDropRef } from 'react-native-turbo-drag-drop';
+import { exercises, type Exercise } from './exercises';
+import { color, font } from './theme';
+
+/** Lifts the word off the paper while it is in the hand */
+const lift: DuoAnimatedStyleWorklet = (style, isGestureActive) => {
+  'worklet';
+  return {
+    ...style,
+    transform: isGestureActive
+      ? [...style.transform, { scale: 1.08 }, { rotate: '-4deg' }]
+      : style.transform,
+  };
+};
+
+/** Keeps a word in Arabic from turning the Portuguese around it */
+const quote = (word: string) => `\u200E“\u2068${word}\u2069”`;
 
 export default function App() {
-  const [rtl, setRtl] = useState(false);
-  const [gradeWords, setGradeWords] = useState<boolean[]>([]);
-  const [gesturesDisabled, setGesturesDisabled] = useState(false);
-  const [answeredWords, setAnsweredWords] = useState<string[] | null>(null);
-  const [shouldUseCustomWorket, setShouldUseCustomWorket] = useState(false);
-  const duoDragDropRef = useRef<DuoDragDropRef>(null);
-  const [log, setLog] = useState<string[]>([]);
+  return (
+    <SafeAreaProvider>
+      <GestureHandlerRootView style={styles.root}>
+        <StatusBar barStyle="dark-content" />
+        <Screen />
+      </GestureHandlerRootView>
+    </SafeAreaProvider>
+  );
+}
 
-  const words = [
-    'Juan',
-    'She',
-    'apples',
-    'today',
-    'with',
-    'eats',
-    'her',
-    'another',
-    'banana',
-    'car',
-    'runs',
-    'quickly',
-    'blue',
-    'house',
-    'window',
-    'morning',
-    'coffee',
-    'reads',
-    'book',
-    'school',
-    'teacher',
-    'writes',
-    'letter',
-    'music',
-    'dance',
-    'friend',
-    'lunch',
-    'garden',
-    'dog',
-    'cat',
-    'water',
-    'glass',
-    'happy',
-    'walks',
-    'street',
-    'quiet',
-    'light',
-    'night',
-    'stars',
-    'sky',
-    'phone',
-    'calls',
-    'family',
-    'smile',
-    'child',
-    'games',
-    'learn',
-    'green',
-    'tree',
-    'chair',
-  ];
+function Screen() {
+  const insets = useSafeAreaInsets();
+  const [current, setCurrent] = useState(0);
+  const [isLocked, setIsLocked] = useState(false);
+  const [lifts, setLifts] = useState(true);
 
   return (
-    <GestureHandlerRootView style={styles.container}>
-      <ScrollView>
-        <View style={styles.dragDropContainer}>
-          {/* O componente DuoDragDrop não precisa de mudanças aqui */}
-          <DuoDragDrop
-            animationDuration={100}
-            target={words}
-            ref={duoDragDropRef}
-            words={words}
-            wordHeight={40}
-            lineHeight={49}
-            wordGap={4}
-            gesturesDisabled={gesturesDisabled}
-            rtl={rtl}
-            wordBankOffsetY={10}
-            wordBankAlignment="center"
-            extraData={gradeWords}
-            onDrop={(ev) => {
-              const { destination, index, position } = ev;
-              setLog((l) => [
-                ...l,
-                `[onDrop] Dropped word '${words[index]}' on '${destination}' at position ${position}`,
-              ]);
-            }}
-            renderWord={(_word, index) => (
-              <Word
-                containerStyle={
-                  typeof gradeWords?.[index] === 'boolean' && {
-                    backgroundColor: gradeWords?.[index] ? 'green' : 'red',
-                    borderColor: gradeWords?.[index] ? 'green' : 'red',
-                  }
-                }
-                textStyle={{
-                  color:
-                    typeof gradeWords?.[index] === 'boolean'
-                      ? 'white'
-                      : 'black',
-                }}
-              />
-            )}
-            renderPlaceholder={({ style }) => (
-              <Placeholder style={[style, { borderRadius: 5 }]} />
-            )}
-            renderLines={(props) => (
-              <Lines
-                {...props}
-                containerStyle={{ backgroundColor: 'transparent' }}
-                lineStyle={{ borderColor: '#CCC' }}
-              />
-            )}
-            wordsOfKnowledge={[]}
-          />
-          {/* Os botões de controle do componente principal não precisam de mudanças */}
-          <Button
-            title="Get answered words"
-            onPress={() =>
-              setAnsweredWords(duoDragDropRef.current?.getAnsweredWords() || [])
-            }
-          />
-          {answeredWords && (
-            <View style={{ marginTop: 10 }}>
-              <Text>{JSON.stringify(answeredWords)}</Text>
-            </View>
-          )}
-          <View style={{ marginTop: 10 }}>
-            <Button
-              title="Grade words"
-              onPress={() => {
-                if (gradeWords.length > 0) {
-                  setGradeWords([]);
-                } else {
-                  setGradeWords([
-                    true,
-                    false,
-                    true,
-                    false,
-                    false,
-                    true,
-                    false,
-                    false,
-                  ]);
-                }
-              }}
-            />
-          </View>
-          <View style={{ marginTop: 10 }}>
-            <Button
-              title={`Gestures disabled: ${gesturesDisabled}`}
-              onPress={() => setGesturesDisabled((s) => !s)}
-            />
-          </View>
-          <View style={{ marginTop: 10 }}>
-            <Button
-              title={`Use custom animations: ${shouldUseCustomWorket}`}
-              onPress={() => setShouldUseCustomWorket((s) => !s)}
-            />
-          </View>
-          <View style={{ marginTop: 10 }}>
-            <Button
-              title={`Right-To-Left: ${rtl}`}
-              onPress={() => setRtl((s) => !s)}
-            />
-          </View>
-          <View style={{ marginTop: 10 }}>
-            <Button
-              title={`Reorder`}
-              onPress={() => {
-                duoDragDropRef.current?.reorderWordsTwice();
-              }}
-            />
-          </View>
-        </View>
-
-        {/* ================================================================= */}
-        {/* CORREÇÃO: Todos os botões de teste agora usam o padrão de Callback */}
-        {/* ================================================================= */}
-        <Button
-          title="multiply 3 * 4"
-          onPress={async () => {
-            try {
-              const result = await multiply(3, 4);
-              console.log('multiply result:', result);
-            } catch (error) {
-              console.error(error);
-            }
-          }}
-        />
-        <Button
-          title="move [0,1,2,3] from 1 to 3"
-          onPress={async () => {
-            try {
-              const result = await move([0, 1, 2, 3], 1, 3);
-              console.log('move result:', result);
-            } catch (error) {
-              console.error(error);
-            }
-          }}
-        />
-        <Button
-          title="between 5 in [1,10]"
-          onPress={async () => {
-            try {
-              const result = await between(5, 1, 10, true);
-              console.log('between result:', result);
-            } catch (error) {
-              console.error(error);
-            }
-          }}
-        />
-        <Button
-          title="lastOrder [-1, 0, 1, -1]"
-          onPress={async () => {
-            try {
-              const result = await lastOrder([-1, 0, 1, -1]);
-              console.log('lastOrder result:', result);
-            } catch (error) {
-              console.error(error);
-            }
-          }}
-        />
-        <Button
-          title="remove index 2 from [0,1,2,3]"
-          onPress={async () => {
-            try {
-              const result = await remove([0, 1, 2, 3], 2);
-              console.log('remove result:', result);
-            } catch (error) {
-              console.error(error);
-            }
-          }}
-        />
-        <Button
-          title="reorder [0,1,2] from 2 to 0"
-          onPress={async () => {
-            try {
-              const result = await reorder([0, 1, 2], 2, 0);
-              console.log('reorder result:', result);
-            } catch (error) {
-              console.error(error);
-            }
-          }}
-        />
-      </ScrollView>
-
-      <View style={styles.logContainer}>
-        <Text style={styles.debugLogText}>EVENT LOG</Text>
-        <ScrollView>
-          {log.map((l, i) => (
-            <Text key={i}>{l}</Text>
-          ))}
-          {log.length === 0 && <Text>No events</Text>}
-        </ScrollView>
+    <ScrollView
+      contentContainerStyle={[
+        styles.page,
+        { paddingTop: insets.top + 20, paddingBottom: insets.bottom + 32 },
+      ]}
+    >
+      <View style={styles.tabs} accessibilityRole="tablist">
+        {exercises.map(({ tab }, index) => {
+          const isSelected = index === current;
+          return (
+            <Pressable
+              key={tab}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isSelected }}
+              aria-selected={isSelected}
+              onPress={() => setCurrent(index)}
+              style={[styles.tab, isSelected && styles.tabSelected]}
+            >
+              <Text
+                style={[styles.tabText, isSelected && styles.tabTextSelected]}
+              >
+                {tab}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
-    </GestureHandlerRootView>
+
+      <Board
+        key={current}
+        exercise={exercises[current]!}
+        isLocked={isLocked}
+        lifts={lifts}
+      />
+
+      <View style={styles.settings}>
+        <Setting
+          label="Erguer a palavra ao arrastar"
+          value={lifts}
+          onChange={setLifts}
+        />
+        <Setting
+          label="Travar as palavras"
+          value={isLocked}
+          onChange={setIsLocked}
+        />
+      </View>
+    </ScrollView>
+  );
+}
+
+function Board({
+  exercise,
+  isLocked,
+  lifts,
+}: {
+  exercise: Exercise;
+  isLocked: boolean;
+  lifts: boolean;
+}) {
+  const { question, target, words, rtl } = exercise;
+  const board = useRef<DuoDragDropRef>(null);
+  const [message, setMessage] = useState(
+    'Toque em uma palavra ou arraste até a linha.'
+  );
+  /** The position of each word when the answer was checked */
+  const [checked, setChecked] = useState<number[] | null>(null);
+  const [hasAnswer, setHasAnswer] = useState(false);
+
+  const onDrop = useCallback(
+    ({ index, destination, position }: DropEvent) => {
+      setChecked(null);
+      setHasAnswer(board.current!.getAnsweredWords().length > 0);
+      setMessage(
+        destination === 'bank'
+          ? `${quote(words[index]!)} voltou para baixo.`
+          : `${quote(words[index]!)} é a palavra ${position + 1} da frase.`
+      );
+    },
+    [words]
+  );
+
+  const check = () => {
+    const answer = board.current!.getAnsweredWords();
+    const right = answer.filter((word, i) => word === target[i]).length;
+    setChecked(board.current!.getOffsets());
+    if (right === target.length && answer.length === target.length) {
+      setMessage('Certo! A frase está completa.');
+    } else if (right === answer.length) {
+      const missing = target.length - right;
+      setMessage(
+        missing === 1
+          ? 'Até aqui está certo. Falta uma palavra.'
+          : `Até aqui está certo. Faltam ${missing} palavras.`
+      );
+    } else {
+      setMessage('As palavras em vermelho estão fora do lugar.');
+    }
+  };
+
+  const showAnswer = () => {
+    board.current!.reorderWords();
+    setChecked(null);
+    setHasAnswer(true);
+    setMessage('Esta é a resposta.');
+  };
+
+  const startOver = () => {
+    board.current!.setOffsets(words.map(() => -1));
+    setChecked(null);
+    setHasAnswer(false);
+    setMessage('Toque em uma palavra ou arraste até a linha.');
+  };
+
+  const renderWord = useCallback(
+    (word: string, index: number) => {
+      const position = checked?.[index] ?? -1;
+      const isCorrect = position !== -1 && target[position] === word;
+      const isErrored = position !== -1 && !isCorrect;
+      return (
+        <Word
+          isCorrect={isCorrect}
+          isErrored={isErrored}
+          containerStyle={[
+            styles.word,
+            isCorrect && styles.wordCorrect,
+            isErrored && styles.wordWrong,
+          ]}
+          textStyle={styles.wordText}
+        />
+      );
+    },
+    [checked, target]
+  );
+
+  return (
+    <>
+      <Text style={styles.question} accessibilityRole="header">
+        {question}
+      </Text>
+
+      <View style={styles.paper}>
+        <DuoDragDrop
+          ref={board}
+          words={words}
+          target={target}
+          rtl={rtl}
+          wordHeight={48}
+          lineHeight={64}
+          wordGap={4}
+          wordBankOffsetY={14}
+          animationDuration={220}
+          gesturesDisabled={isLocked}
+          animatedStyleWorklet={lifts ? lift : undefined}
+          onDrop={onDrop}
+          renderWord={renderWord}
+          renderLines={(props) => (
+            <Lines {...props} renderTopLine={false} lineStyle={styles.line} />
+          )}
+          renderPlaceholder={({ style }) => (
+            <Placeholder style={[style, styles.placeholder]} />
+          )}
+        />
+      </View>
+
+      <Text style={styles.message} accessibilityLiveRegion="polite">
+        {message}
+      </Text>
+
+      <View style={styles.actions}>
+        <Button
+          label="Conferir"
+          onPress={check}
+          disabled={!hasAnswer}
+          primary
+        />
+        {hasAnswer ? (
+          <Button label="Recomeçar" onPress={startOver} />
+        ) : (
+          <Button label="Mostrar a resposta" onPress={showAnswer} />
+        )}
+      </View>
+    </>
+  );
+}
+
+function Button({
+  label,
+  onPress,
+  disabled = false,
+  primary = false,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  primary?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.button,
+        primary && styles.buttonPrimary,
+        primary && pressed && styles.buttonPressed,
+        disabled && styles.buttonDisabled,
+      ]}
+    >
+      <Text
+        style={[
+          styles.buttonText,
+          primary && styles.buttonTextPrimary,
+          disabled && styles.buttonTextDisabled,
+        ]}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function Setting({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <View style={styles.setting}>
+      <Text style={styles.settingText}>{label}</Text>
+      <Switch
+        accessibilityLabel={label}
+        value={value}
+        onValueChange={onChange}
+        trackColor={{ false: '#8A93B2', true: color.green }}
+        thumbColor={color.paper}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+  root: { flex: 1, backgroundColor: color.mint },
+  page: {
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
   },
-  dragDropContainer: {
-    margin: 20,
-    flex: 1,
+
+  tabs: { flexDirection: 'row', gap: 4, marginLeft: -14 },
+  tab: {
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    borderRadius: 24,
   },
-  debugLogText: {
-    fontWeight: '500',
+  tabSelected: { backgroundColor: color.ink },
+  tabText: { fontFamily: font.bold, fontSize: 17, color: color.ink },
+  tabTextSelected: { color: color.paper },
+
+  question: {
+    marginTop: 28,
+    fontFamily: font.black,
+    fontSize: 31,
+    lineHeight: 34,
+    letterSpacing: -0.6,
+    color: color.ink,
   },
-  logContainer: {
-    height: 130,
-    padding: 5,
+
+  // The paper goes to the edges of the phone, like a page of a notebook
+  paper: {
+    marginTop: 20,
+    marginHorizontal: -20,
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 4,
+    backgroundColor: color.paper,
+  },
+  line: { borderBottomWidth: 2, borderBottomColor: color.edge },
+  placeholder: { backgroundColor: color.mint, borderRadius: 14 },
+  word: {
+    backgroundColor: color.paper,
+    borderColor: color.ink,
+    borderRadius: 14,
+    paddingHorizontal: 13,
+  },
+  wordCorrect: { backgroundColor: color.green, borderColor: color.green },
+  wordWrong: { backgroundColor: color.wrong, borderColor: color.wrong },
+  wordText: { fontFamily: font.bold, fontSize: 19, color: color.ink },
+
+  message: {
+    marginTop: 18,
+    minHeight: 48,
+    fontFamily: font.semiBold,
+    fontSize: 17,
+    lineHeight: 24,
+    color: color.text,
+  },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
+  button: {
+    minHeight: 54,
+    justifyContent: 'center',
+    paddingHorizontal: 22,
+    borderRadius: 27,
+  },
+  buttonPrimary: { backgroundColor: color.green },
+  buttonPressed: { backgroundColor: color.deep },
+  buttonDisabled: { backgroundColor: color.edge },
+  buttonText: { fontFamily: font.bold, fontSize: 18, color: color.green },
+  buttonTextPrimary: { color: color.paper },
+  buttonTextDisabled: { color: color.text },
+
+  settings: {
+    marginTop: 32,
+    paddingTop: 12,
+    borderTopWidth: 2,
+    borderTopColor: color.edge,
+  },
+  setting: {
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+  },
+  settingText: {
+    flexShrink: 1,
+    fontFamily: font.semiBold,
+    fontSize: 17,
+    color: color.ink,
   },
 });

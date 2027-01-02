@@ -9,17 +9,17 @@ import {
 } from 'react-native';
 import WordContext from './WordContext';
 import { colors } from '../utils/colors';
-
-// Constantes de cor para melhor legibilidade e manutenção
-const BASE_TEXT_COLOR = '#fff';
-const HIGHLIGHT_TEXT_COLOR = '#1EA0E7';
+import { plainText } from '../utils/plainText';
 
 export interface WordProps {
   containerStyle?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
+  /** Shows the word as wrong */
   isErrored?: boolean;
+  /** Shows the word as correct */
   isCorrect?: boolean;
-  highlightColor?: string; // Não usado no código atual, mas mantido na interface
+  /** Text colour of a highlighted word */
+  highlightColor?: string;
   testID?: string;
 }
 
@@ -28,29 +28,27 @@ export default function Word({
   textStyle,
   isErrored,
   isCorrect,
+  highlightColor = colors.highlight,
   testID,
 }: WordProps) {
   const { wordHeight, text, wordGap, wordsOfKnowledge } =
     useContext(WordContext);
 
-  // Lógica para determinar o texto a ser exibido e se deve ser destacado
-  const cleanedText = text.replace(/\*/g, '');
-  const shouldHighlight =
-    text.includes('*') ||
-    wordsOfKnowledge?.some((word) => word === cleanedText);
-  const displayedText = shouldHighlight ? cleanedText : text;
-
-  // Lógica para determinar a cor do texto
-  const dynamicTextColor =
-    isErrored || isCorrect ? BASE_TEXT_COLOR : HIGHLIGHT_TEXT_COLOR;
-  const finalTextColor = shouldHighlight ? dynamicTextColor : BASE_TEXT_COLOR; // Aplica a cor do destaque ou a cor base
+  const label = plainText(text);
+  const isHighlighted = label !== text || wordsOfKnowledge?.includes(label);
 
   return (
     <View
       testID={testID}
       style={[
-        styles.baseContainer, // Estilo base do container
-        { height: wordHeight, margin: wordGap, marginBottom: wordGap * 2 },
+        styles.container,
+        {
+          height: wordHeight,
+          marginHorizontal: wordGap,
+          marginBottom: wordGap * 2,
+        },
+        isCorrect && styles.correct,
+        isErrored && styles.wrong,
         containerStyle,
       ]}
     >
@@ -58,28 +56,32 @@ export default function Word({
         style={[
           styles.text,
           textStyle,
-          { color: finalTextColor }, // Aplica a cor final ao texto
+          isHighlighted && { color: highlightColor },
+          (isCorrect || isErrored) && styles.resultText,
         ]}
         allowFontScaling={false}
         numberOfLines={1}
       >
-        {displayedText}
+        {label}
       </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  baseContainer: {
-    marginTop: 0,
-    backgroundColor: colors.white,
-    borderColor: colors.grey,
+  container: {
+    backgroundColor: colors.word,
+    borderColor: colors.line,
     borderWidth: 2,
     borderRadius: 8,
     justifyContent: 'center',
     paddingHorizontal: 10,
   },
+  correct: { backgroundColor: colors.correct, borderColor: colors.correct },
+  wrong: { backgroundColor: colors.wrong, borderColor: colors.wrong },
   text: {
     fontSize: 16,
+    color: colors.text,
   },
+  resultText: { color: colors.onResult },
 });

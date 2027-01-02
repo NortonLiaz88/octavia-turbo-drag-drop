@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Arrastar e soltar</title>
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: #e8f5e9;
+      }
+
+      #root {
+        display: flex;
+        height: 100%;
+      }
+
+      :focus-visible {
+        outline: 3px solid #081340;
+        outline-offset: 3px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./index.web.js"></script>
+  </body>
+</html>

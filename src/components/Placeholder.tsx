@@ -11,7 +11,7 @@ export default function Placeholder({ style }: PlaceholderProps) {
 
 const styles = StyleSheet.create({
   placeholder: {
-    backgroundColor: colors.grey,
+    backgroundColor: colors.line,
     borderRadius: 8,
   },
 });
